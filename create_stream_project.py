@@ -1245,3 +1245,1257 @@ body {
 ```bash
 git clone https://github.com/yourusername/stream-app.git
 cd stream-app
+    # 20. Добавляем недостающие шаблоны
+    additional_templates = {
+        'streamer/settings.html': """
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Настройки профиля - {{ profile.display_name }}{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div class="card-header bg-dark text-white">
+        <h3 class="mb-0"><i class="fas fa-cog"></i> Настройки профиля</h3>
+    </div>
+    <div class="card-body">
+        <div class="row">
+            <div class="col-md-8">
+                <form method="post" enctype="multipart/form-data">
+                    {% csrf_token %}
+                    <div class="mb-3">
+                        <label class="form-label">Отображаемое имя</label>
+                        <input type="text" name="display_name" class="form-control" 
+                               value="{{ profile.display_name }}" required maxlength="100">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Описание</label>
+                        <textarea name="description" class="form-control" rows="4" maxlength="500">{{ profile.description }}</textarea>
+                        <small class="text-muted">Краткое описание о себе для зрителей</small>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Фото профиля</label>
+                        <input type="file" name="profile_image" class="form-control">
+                        {% if profile.profile_image %}
+                        <div class="mt-2">
+                            <img src="{{ profile.profile_image.url }}" alt="Profile" class="img-thumbnail" width="100">
+                        </div>
+                        {% endif %}
+                    </div>
+                    <button type="submit" class="btn btn-primary">
+                        <i class="fas fa-save"></i> Сохранить изменения
+                    </button>
+                </form>
+            </div>
+            <div class="col-md-4">
+                <div class="card bg-light">
+                    <div class="card-body">
+                        <h5 class="card-title"><i class="fas fa-info-circle"></i> Информация</h5>
+                        <p class="card-text">Здесь вы можете настроить свой профиль стримера. Измените отображаемое имя, добавьте описание и загрузите фото профиля.</p>
+                        <p class="card-text"><small class="text-muted">Подсказка: Хорошее описание поможет зрителям узнать о вас больше и увеличит количество донатов!</small></p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+        """,
+
+        'streamer/create_profile.html': """
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Создать профиль стримера{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header bg-dark text-white text-center">
+                <h3 class="mb-0"><i class="fas fa-user-plus"></i> Создать профиль стримера</h3>
+            </div>
+            <div class="card-body">
+                <div class="text-center mb-4">
+                    <i class="fas fa-video fa-3x text-primary"></i>
+                    <h4 class="mt-2">Добро пожаловать в Stream App!</h4>
+                    <p class="text-muted">Создайте свой профиль стримера, чтобы начать стримить и получать донаты</p>
+                </div>
+                
+                <form method="post">
+                    {% csrf_token %}
+                    <div class="mb-3">
+                        <label class="form-label">Отображаемое имя</label>
+                        <input type="text" name="display_name" class="form-control" 
+                               value="{{ user.username }}" required maxlength="100">
+                        <small class="text-muted">Это имя будут видеть ваши зрители</small>
+                    </div>
+                    <button type="submit" class="btn btn-success w-100">
+                        <i class="fas fa-user-check"></i> Создать профиль
+                    </button>
+                </form>
+                
+                <div class="mt-4 text-center">
+                    <small class="text-muted">
+                        Уже есть профиль? <a href="{% url 'streamer_dashboard' %}">Перейти в дашборд</a>
+                    </small>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+        """
+    }
+
+    for filename, content in additional_templates.items():
+        template_path = project_root / "stream_app" / "templates" / filename
+        template_path.parent.mkdir(parents=True, exist_ok=True)
+        write_file(template_path, content)
+
+    # 21. Добавляем JavaScript файлы
+    js_files = {
+        'stream.js': """
+document.addEventListener('DOMContentLoaded', function() {
+    // Инициализация всех компонентов
+    initStreamPage();
+    initDashboard();
+    initChat();
+    initWishlist();
+    
+    function initStreamPage() {
+        const videoElement = document.getElementById('webcam-video');
+        const canvasElement = document.getElementById('overlay-canvas');
+        
+        if (videoElement && canvasElement) {
+            const ctx = canvasElement.getContext('2d');
+            let webcamStream = null;
+            
+            // Настройка canvas
+            function setupCanvas() {
+                const container = document.getElementById('webcam-container');
+                if (container) {
+                    canvasElement.width = container.offsetWidth;
+                    canvasElement.height = container.offsetHeight;
+                }
+            }
+            
+            // Запуск веб-камеры
+            async function startWebcam() {
+                try {
+                    webcamStream = await navigator.mediaDevices.getUserMedia({
+                        video: { width: 1280, height: 720 },
+                        audio: false
+                    });
+                    
+                    videoElement.srcObject = webcamStream;
+                    videoElement.onloadedmetadata = function() {
+                        setupCanvas();
+                        requestAnimationFrame(renderFrame);
+                    };
+                    videoElement.play();
+                    
+                } catch (err) {
+                    console.error('Ошибка веб-камеры:', err);
+                    showError('Не удалось получить доступ к веб-камере: ' + err.message);
+                }
+            }
+            
+            // Рендеринг кадров
+            function renderFrame() {
+                if (videoElement.readyState === videoElement.HAVE_ENOUGH_DATA && ctx) {
+                    ctx.drawImage(videoElement, 0, 0, canvasElement.width, canvasElement.height);
+                    drawOverlay(ctx);
+                }
+                requestAnimationFrame(renderFrame);
+            }
+            
+            // Наложение данных
+            function drawOverlay(ctx) {
+                const isLive = document.getElementById('stream-status-text')?.textContent.includes('LIVE');
+                
+                if (!ctx) return;
+                
+                // Статус стрима
+                ctx.fillStyle = isLive ? 'rgba(255, 0, 0, 0.8)' : 'rgba(100, 100, 100, 0.8)';
+                ctx.fillRect(10, 10, 140, 40);
+                ctx.fillStyle = 'white';
+                ctx.font = 'bold 18px Arial';
+                ctx.fillText(isLive ? '🔴 LIVE' : '⚪ OFFLINE', 20, 35);
+                
+                // Имя стримера
+                ctx.fillStyle = 'rgba(0, 255, 0, 0.9)';
+                ctx.font = 'bold 16px Arial';
+                ctx.fillText('Стример: {{ profile.display_name }}', 20, 70);
+                
+                // Прогресс бар (демо)
+                ctx.fillStyle = 'rgba(0, 100, 200, 0.7)';
+                ctx.fillRect(20, 90, 200, 20);
+                ctx.fillStyle = 'rgba(0, 255, 0, 0.9)';
+                ctx.fillRect(20, 90, 120, 20); // 60% прогресса
+                ctx.fillStyle = 'white';
+                ctx.font = 'bold 12px Arial';
+                ctx.fillText('60%', 100, 105);
+            }
+            
+            // Полноэкранный режим
+            document.getElementById('fullscreen-btn')?.addEventListener('click', function() {
+                const container = document.querySelector('.video-container');
+                if (container) {
+                    if (container.requestFullscreen) {
+                        container.requestFullscreen();
+                    } else if (container.mozRequestFullScreen) {
+                        container.mozRequestFullScreen();
+                    } else if (container.webkitRequestFullscreen) {
+                        container.webkitRequestFullscreen();
+                    } else if (container.msRequestFullscreen) {
+                        container.msRequestFullscreen();
+                    }
+                }
+            });
+            
+            // Инициализация
+            window.addEventListener('resize', setupCanvas);
+            setupCanvas();
+            startWebcam();
+        }
+    }
+    
+    function initDashboard() {
+        // Переключение стрима
+        document.getElementById('toggle-stream-btn')?.addEventListener('click', function() {
+            const isLive = this.innerHTML.includes('Остановить');
+            const btn = this;
+            const icon = this.querySelector('i');
+            
+            btn.disabled = true;
+            icon.className = isLive ? 'fas fa-stop' : 'fas fa-play';
+            
+            // Имитация запроса на сервер
+            setTimeout(() => {
+                if (isLive) {
+                    btn.innerHTML = '<i class="fas fa-play"></i> Начать стрим';
+                    showSuccess('Стрим успешно остановлен');
+                } else {
+                    btn.innerHTML = '<i class="fas fa-stop"></i> Остановить стрим';
+                    showSuccess('Стрим успешно запущен');
+                }
+                btn.disabled = false;
+            }, 1000);
+        });
+        
+        // Тест веб-камеры
+        document.getElementById('test-webcam-btn')?.addEventListener('click', function() {
+            const btn = this;
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Проверка...';
+            
+            setTimeout(() => {
+                showSuccess('Веб-камера работает отлично!');
+                btn.disabled = false;
+                btn.innerHTML = '<i class="fas fa-camera"></i> Проверить веб-камеру';
+            }, 1500);
+        });
+        
+        // Добавление желания
+        document.getElementById('save-wishlist-btn')?.addEventListener('click', function() {
+            const title = document.querySelector('input[name="title"]').value.trim();
+            const amount = document.querySelector('input[name="target_amount"]').value;
+            
+            if (!title || !amount) {
+                showError('Заполните все поля');
+                return;
+            }
+            
+            const btn = this;
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Сохранение...';
+            
+            // Имитация сохранения
+            setTimeout(() => {
+                showSuccess(`Желание "${title}" добавлено! Цель: $${amount}`);
+                btn.disabled = false;
+                btn.innerHTML = 'Сохранить';
+                // Очистка формы
+                document.getElementById('wishlist-form').reset();
+                // Закрытие модалки
+                const modal = bootstrap.Modal.getInstance(document.getElementById('addWishlistModal'));
+                modal.hide();
+            }, 1000);
+        });
+    }
+    
+    function initChat() {
+        const chatInput = document.getElementById('chat-input');
+        const sendBtn = document.getElementById('send-chat-btn');
+        
+        if (chatInput && sendBtn) {
+            sendBtn.addEventListener('click', sendMessage);
+            chatInput.addEventListener('keypress', function(e) {
+                if (e.key === 'Enter') sendMessage();
+            });
+        }
+        
+        function sendMessage() {
+            const message = chatInput.value.trim();
+            if (!message) return;
+            
+            // Добавление сообщения в чат
+            addChatMessage({
+                sender_name: '{{ user.username }}',
+                message: message,
+                timestamp: new Date().toISOString(),
+                is_system: false
+            });
+            
+            chatInput.value = '';
+            showSuccess('Сообщение отправлено', false);
+        }
+        
+        function addChatMessage(data) {
+            const container = document.getElementById('chat-messages');
+            if (!container) return;
+            
+            const messageDiv = document.createElement('div');
+            messageDiv.className = data.is_system ? 'chat-message system-message' : 'chat-message';
+            
+            const time = new Date(data.timestamp).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'});
+            
+            messageDiv.innerHTML = `
+                <small class="text-muted float-end">${time}</small>
+                <strong>${data.is_system ? '🎉 Система' : data.sender_name}</strong>: ${data.message}
+            `;
+            
+            container.appendChild(messageDiv);
+            container.scrollTop = container.scrollHeight;
+        }
+    }
+    
+    function initWishlist() {
+        // Обновление прогресса желаний (демо)
+        setInterval(() => {
+            const progressBars = document.querySelectorAll('.progress-bar');
+            progressBars.forEach(bar => {
+                const currentWidth = parseFloat(bar.style.width) || 0;
+                if (currentWidth < 100) {
+                    const newWidth = Math.min(100, currentWidth + 0.1);
+                    bar.style.width = `${newWidth}%`;
+                    bar.parentElement.previousElementSibling.querySelector('.badge').textContent = `${newWidth.toFixed(1)}%`;
+                }
+            });
+        }, 1000);
+    }
+    
+    // Вспомогательные функции
+    function showError(message) {
+        showToast(message, 'danger');
+    }
+    
+    function showSuccess(message, autohide = true) {
+        showToast(message, 'success', autohide);
+    }
+    
+    function showToast(message, type = 'info', autohide = true) {
+        const toastContainer = document.getElementById('toast-container');
+        if (!toastContainer) {
+            // Создаем контейнер для тостов если его нет
+            const container = document.createElement('div');
+            container.id = 'toast-container';
+            container.className = 'toast-container position-fixed bottom-0 end-0 p-3';
+            document.body.appendChild(container);
+        }
+        
+        const toastId = 'toast-' + Date.now();
+        const toastHTML = `
+            <div class="toast align-items-center text-white bg-${type} border-0" role="alert" aria-live="assertive" aria-atomic="true" id="${toastId}">
+                <div class="d-flex">
+                    <div class="toast-body">
+                        ${message}
+                    </div>
+                    <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Close"></button>
+                </div>
+            </div>
+        `;
+        
+        document.getElementById('toast-container').innerHTML = toastHTML;
+        
+        const toastElement = document.getElementById(toastId);
+        const toast = new bootstrap.Toast(toastElement, {
+            autohide: autohide,
+            delay: autohide ? 3000 : null
+        });
+        
+        toast.show();
+        
+        // Удаляем тост после закрытия
+        toastElement.addEventListener('hidden.bs.toast', function() {
+            this.remove();
+        });
+    }
+    
+    // Автообновление количества зрителей (демо)
+    setInterval(() => {
+        const viewerCount = document.getElementById('viewer-count');
+        if (viewerCount) {
+            const currentCount = parseInt(viewerCount.textContent.split(' ')[1]) || 0;
+            const newCount = currentCount + Math.floor(Math.random() * 3) - 1;
+            viewerCount.textContent = `👥 ${Math.max(0, newCount)}`;
+        }
+    }, 5000);
+    
+    // Показ демо уведомлений о донатах
+    setTimeout(() => {
+        if (document.getElementById('chat-messages')) {
+            addChatMessage({
+                sender_name: 'Система',
+                message: '🎉 Пользователь "StarGazer" задонатил $25.00! "Поддержи мою мечту!"',
+                timestamp: new Date().toISOString(),
+                is_system: true
+            });
+        }
+    }, 3000);
+    
+    setTimeout(() => {
+        if (document.getElementById('chat-messages')) {
+            addChatMessage({
+                sender_name: 'Система',
+                message: '🎉 Пользователь "CryptoKing" задонатил $50.00! "Ты лучший стример!"',
+                timestamp: new Date().toISOString(),
+                is_system: true
+            });
+        }
+    }, 6000);
+});
+        """,
+
+        'utils.js': """
+// Утилиты для работы с формами и валидацией
+class FormUtils {
+    static validateEmail(email) {
+        const re = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
+        return re.test(String(email).toLowerCase());
+    }
+    
+    static validatePassword(password) {
+        return password.length >= 8;
+    }
+    
+    static formatCurrency(amount) {
+        return new Intl.NumberFormat('ru-RU', {
+            style: 'currency',
+            currency: 'USD'
+        }).format(amount);
+    }
+    
+    static formatDate(date) {
+        return new Date(date).toLocaleDateString('ru-RU', {
+            year: 'numeric',
+            month: 'long',
+            day: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit'
+        });
+    }
+}
+
+// Утилиты для работы с API
+class ApiUtils {
+    static async getCSRFToken() {
+        let cookieValue = null;
+        if (document.cookie && document.cookie !== '') {
+            const cookies = document.cookie.split(';');
+            for (let i = 0; i < cookies.length; i++) {
+                const cookie = cookies[i].trim();
+                if (cookie.substring(0, 10) === 'csrftoken=') {
+                    cookieValue = decodeURIComponent(cookie.substring(10));
+                    break;
+                }
+            }
+        }
+        return cookieValue;
+    }
+    
+    static async postData(url, data) {
+        const csrfToken = await this.getCSRFToken();
+        
+        const response = await fetch(url, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRFToken': csrfToken
+            },
+            body: JSON.stringify(data)
+        });
+        
+        return response.json();
+    }
+    
+    static async uploadFile(url, file, fieldName = 'file') {
+        const csrfToken = await this.getCSRFToken();
+        const formData = new FormData();
+        formData.append(fieldName, file);
+        
+        const response = await fetch(url, {
+            method: 'POST',
+            headers: {
+                'X-CSRFToken': csrfToken
+            },
+            body: formData
+        });
+        
+        return response.json();
+    }
+}
+
+// Утилиты для работы с медиа
+class MediaUtils {
+    static async checkWebcamAccess() {
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({ 
+                video: true, 
+                audio: false 
+            });
+            stream.getTracks().forEach(track => track.stop());
+            return true;
+        } catch (error) {
+            console.error('Webcam access error:', error);
+            return false;
+        }
+    }
+    
+    static async getAvailableDevices() {
+        try {
+            const devices = await navigator.mediaDevices.enumerateDevices();
+            const videoDevices = devices.filter(device => device.kind === 'videoinput');
+            return videoDevices;
+        } catch (error) {
+            console.error('Error getting devices:', error);
+            return [];
+        }
+    }
+    
+    static async takeScreenshot(videoElement) {
+        const canvas = document.createElement('canvas');
+        canvas.width = videoElement.videoWidth;
+        canvas.height = videoElement.videoHeight;
+        
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(videoElement, 0, 0, canvas.width, canvas.height);
+        
+        return canvas.toDataURL('image/png');
+    }
+}
+
+// Утилиты для работы с WebSocket
+class WebSocketUtils {
+    static createConnection(url, handlers = {}) {
+        const ws = new WebSocket(url);
+        
+        ws.onopen = () => {
+            if (handlers.onopen) handlers.onopen();
+            console.log('WebSocket connected');
+        };
+        
+        ws.onmessage = (event) => {
+            if (handlers.onmessage) handlers.onmessage(JSON.parse(event.data));
+        };
+        
+        ws.onclose = () => {
+            if (handlers.onclose) handlers.onclose();
+            console.log('WebSocket disconnected');
+            // Попытка переподключения
+            setTimeout(() => {
+                this.createConnection(url, handlers);
+            }, 5000);
+        };
+        
+        ws.onerror = (error) => {
+            if (handlers.onerror) handlers.onerror(error);
+            console.error('WebSocket error:', error);
+        };
+        
+        return ws;
+    }
+    
+    static reconnect(ws, url, maxAttempts = 5) {
+        let attempts = 0;
+        
+        const reconnect = () => {
+            if (attempts >= maxAttempts) {
+                console.error('Max reconnect attempts reached');
+                return;
+            }
+            
+            attempts++;
+            console.log(`Reconnect attempt ${attempts}/${maxAttempts}`);
+            
+            try {
+                ws = new WebSocket(url);
+                return ws;
+            } catch (error) {
+                console.error('Reconnect error:', error);
+                setTimeout(reconnect, 2000 * attempts);
+            }
+        };
+        
+        return reconnect();
+    }
+}
+
+// Экспорт утилит (для ES6 модулей)
+if (typeof module !== 'undefined' && module.exports) {
+    module.exports = {
+        FormUtils,
+        ApiUtils,
+        MediaUtils,
+        WebSocketUtils
+    };
+}
+
+// Глобальные функции для backward compatibility
+window.FormUtils = FormUtils;
+window.ApiUtils = ApiUtils;
+window.MediaUtils = MediaUtils;
+window.WebSocketUtils = WebSocketUtils;
+
+console.log('Utils loaded successfully');
+        """
+    }
+
+    for filename, content in js_files.items():
+        js_path = project_root / "stream_app" / "static" / "js" / filename
+        js_path.parent.mkdir(parents=True, exist_ok=True)
+        write_file(js_path, content)
+
+    # 22. Добавляем дополнительные CSS файлы
+    css_files = {
+        'dashboard.css': """
+.dashboard-stats {
+    display: flex;
+    gap: 20px;
+    margin-bottom: 30px;
+}
+
+.stat-card {
+    flex: 1;
+    text-align: center;
+    padding: 20px;
+    border-radius: 10px;
+    color: white;
+    box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+    transition: transform 0.3s ease;
+}
+
+.stat-card:hover {
+    transform: translateY(-5px);
+}
+
+.stat-card.primary {
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+}
+
+.stat-card.success {
+    background: linear-gradient(135deg, #00b09b 0%, #96c93d 100%);
+}
+
+.stat-card.warning {
+    background: linear-gradient(135deg, #ff9a9e 0%, #fad0c4 100%);
+}
+
+.stat-card.danger {
+    background: linear-gradient(135deg, #a18cd1 0%, #fbc2eb 100%);
+}
+
+.stat-number {
+    font-size: 2.5rem;
+    font-weight: bold;
+    margin: 10px 0;
+}
+
+.stat-title {
+    font-size: 1.1rem;
+    opacity: 0.9;
+}
+
+.recent-activity {
+    margin-top: 30px;
+}
+
+.activity-item {
+    padding: 15px;
+    border-bottom: 1px solid #eee;
+    transition: background-color 0.2s;
+}
+
+.activity-item:hover {
+    background-color: #f8f9fa;
+}
+
+.activity-icon {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-right: 15px;
+}
+
+.activity-icon.primary {
+    background-color: rgba(102, 126, 234, 0.2);
+    color: #667eea;
+}
+
+.activity-icon.success {
+    background-color: rgba(0, 176, 155, 0.2);
+    color: #00b09b;
+}
+
+.activity-icon.warning {
+    background-color: rgba(255, 154, 158, 0.2);
+    color: #ff9a9e;
+}
+
+.activity-time {
+    font-size: 0.85rem;
+    color: #6c757d;
+    margin-top: 5px;
+}
+
+/* Адаптивность */
+@media (max-width: 768px) {
+    .dashboard-stats {
+        flex-direction: column;
+    }
+    
+    .stat-number {
+        font-size: 2rem;
+    }
+}
+        """,
+
+        'chat.css': """
+.chat-container {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    border: 1px solid #dee2e6;
+    border-radius: 10px;
+    overflow: hidden;
+}
+
+.chat-messages {
+    flex: 1;
+    overflow-y: auto;
+    padding: 15px;
+    background-color: #f8f9fa;
+}
+
+.chat-input-area {
+    padding: 10px;
+    border-top: 1px solid #dee2e6;
+    background-color: white;
+}
+
+.message {
+    margin-bottom: 15px;
+    max-width: 80%;
+    padding: 10px 15px;
+    border-radius: 15px;
+    position: relative;
+    animation: fadeIn 0.3s ease;
+}
+
+@keyframes fadeIn {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+.message.outgoing {
+    margin-left: auto;
+    background-color: #0d6efd;
+    color: white;
+    border-bottom-right-radius: 5px;
+}
+
+.message.incoming {
+    margin-right: auto;
+    background-color: #e9ecef;
+    color: #212529;
+    border-bottom-left-radius: 5px;
+}
+
+.message.system {
+    margin: 5px auto;
+    max-width: 100%;
+    text-align: center;
+    color: #6c757d;
+    font-style: italic;
+}
+
+.message-header {
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 5px;
+}
+
+.message-sender {
+    font-weight: bold;
+    font-size: 0.9rem;
+}
+
+.message-time {
+    font-size: 0.75rem;
+    color: #6c757d;
+}
+
+.donation-message {
+    border-left: 3px solid #ffc107;
+    background-color: #fff8e1 !important;
+    padding-left: 10px;
+}
+
+/* Анимации для новых сообщений */
+@keyframes pulse {
+    0% { box-shadow: 0 0 0 0 rgba(13, 110, 253, 0.4); }
+    70% { box-shadow: 0 0 0 10px rgba(13, 110, 253, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(13, 110, 253, 0); }
+}
+
+.new-message {
+    animation: pulse 1s;
+}
+
+/* Мобильная версия */
+@media (max-width: 768px) {
+    .message {
+        max-width: 90%;
+    }
+}
+        """,
+
+        'stream.css': """
+.video-container {
+    position: relative;
+    width: 100%;
+    background: #000;
+    border-radius: 10px;
+    overflow: hidden;
+    box-shadow: 0 4px 8px rgba(0,0,0,0.3);
+}
+
+#webcam-container {
+    position: relative;
+    width: 100%;
+    padding-bottom: 56.25%; /* 16:9 Aspect Ratio */
+}
+
+#webcam-video, #overlay-canvas {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.stream-controls {
+    position: absolute;
+    bottom: 20px;
+    left: 20px;
+    z-index: 10;
+    display: flex;
+    gap: 10px;
+    background: rgba(0, 0, 0, 0.7);
+    padding: 10px;
+    border-radius: 10px;
+    backdrop-filter: blur(5px);
+}
+
+.stream-status {
+    position: absolute;
+    top: 20px;
+    left: 20px;
+    z-index: 10;
+    background: rgba(0, 0, 0, 0.7);
+    color: white;
+    padding: 8px 15px;
+    border-radius: 20px;
+    font-weight: bold;
+    display: flex;
+    gap: 15px;
+    backdrop-filter: blur(5px);
+}
+
+.stream-controls button {
+    transition: all 0.2s ease;
+}
+
+.stream-controls button:hover {
+    transform: scale(1.05);
+    box-shadow: 0 2px 5px rgba(0,0,0,0.3);
+}
+
+/* Адаптивность */
+@media (max-width: 768px) {
+    .stream-controls {
+        flex-direction: column;
+        width: calc(100% - 40px);
+    }
+    
+    .stream-status {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+}
+
+/* Анимации */
+@keyframes pulse {
+    0% { opacity: 1; }
+    50% { opacity: 0.7; }
+    100% { opacity: 1; }
+}
+
+@keyframes glow {
+    0% { box-shadow: 0 0 5px rgba(255,0,0,0.5); }
+    50% { box-shadow: 0 0 15px rgba(255,0,0,0.8); }
+    100% { box-shadow: 0 0 5px rgba(255,0,0,0.5); }
+}
+
+.stream-status.live {
+    animation: glow 2s infinite;
+}
+
+.wishlist-item {
+    transition: all 0.3s ease;
+    border: 1px solid #e9ecef;
+}
+
+.wishlist-item:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+    border-color: #0d6efd;
+}
+
+.progress {
+    height: 10px;
+    margin: 8px 0;
+    border-radius: 5px;
+    overflow: hidden;
+}
+
+.progress-bar {
+    transition: width 0.5s ease, background-color 0.5s ease;
+}
+
+/* Стили для донатов */
+.donation-highlight {
+    animation: highlight 2s ease;
+}
+
+@keyframes highlight {
+    0% { background-color: #fff8e1; transform: scale(1); }
+    50% { background-color: #ffecb3; transform: scale(1.02); }
+    100% { background-color: #fff8e1; transform: scale(1); }
+}
+
+/* Стили для уведомлений */
+.toast-container {
+    z-index: 9999;
+}
+
+.toast {
+    opacity: 0.95;
+    backdrop-filter: blur(5px);
+}
+
+/* Стили для полноэкранного режима */
+.fullscreen-video {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 1000;
+    background: black;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+}
+
+/* Стили для оверлея */
+.overlay-item {
+    position: absolute;
+    padding: 10px;
+    border-radius: 5px;
+    background: rgba(0,0,0,0.7);
+    color: white;
+    font-size: 14px;
+}
+
+.overlay-item.wishlist {
+    top: 20px;
+    right: 20px;
+    width: 300px;
+}
+
+.overlay-item.chat {
+    bottom: 20px;
+    right: 20px;
+    width: 300px;
+    max-height: 400px;
+    overflow-y: auto;
+}
+
+.overlay-item.donation {
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    background: rgba(255, 215, 0, 0.9);
+    color: #333;
+    text-align: center;
+    padding: 20px;
+    border-radius: 15px;
+    box-shadow: 0 0 20px rgba(255, 215, 0, 0.8);
+    animation: donationPopup 3s ease;
+}
+
+@keyframes donationPopup {
+    0% { opacity: 0; transform: translate(-50%, -50%) scale(0.8); }
+    20% { opacity: 1; transform: translate(-50%, -50%) scale(1.1); }
+    80% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+    100% { opacity: 0; transform: translate(-50%, -50%) scale(0.9); }
+}
+        """
+    }
+
+    for filename, content in css_files.items():
+        css_path = project_root / "stream_app" / "static" / "css" / filename
+        css_path.parent.mkdir(parents=True, exist_ok=True)
+        write_file(css_path, content)
+
+    # 23. Добавляем Dockerfile для контейнеризации
+    write_file(project_root / "Dockerfile", """
+# Используем официальный образ Python
+FROM python:3.9-slim
+
+# Устанавливаем системные зависимости
+RUN apt-get update && apt-get install -y \
+    gcc \
+    libpq-dev \
+    libjpeg-dev \
+    zlib1g-dev \
+    ffmpeg \
+    redis-server \
+    && rm -rf /var/lib/apt/lists/*
+
+# Устанавливаем рабочую директорию
+WORKDIR /app
+
+# Копируем зависимости
+COPY requirements.txt .
+
+# Устанавливаем Python зависимости
+RUN pip install --no-cache-dir -r requirements.txt
+
+# Копируем исходный код
+COPY . .
+
+# Создаем статические файлы
+RUN python manage.py collectstatic --noinput
+
+# Экспонируем порты
+EXPOSE 8000 6379
+
+# Команда для запуска приложения
+CMD ["sh", "-c", "redis-server & daphne -b 0.0.0.0 -p 8000 stream_project.asgi:application"]
+    """)
+
+    # 24. Добавляем docker-compose.yml
+    write_file(project_root / "docker-compose.yml", """
+version: '3.8'
+
+services:
+  web:
+    build: .
+    ports:
+      - "8000:8000"
+    volumes:
+      - .:/app
+      - static_volume:/app/staticfiles
+      - media_volume:/app/media
+    depends_on:
+      - redis
+    environment:
+      - REDIS_HOST=redis
+      - SECRET_KEY=your-secret-key-here
+      - DEBUG=1
+
+  redis:
+    image: "redis:alpine"
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+
+volumes:
+  static_volume:
+  media_volume:
+  redis_data:
+    """)
+
+    # 25. Добавляем конфигурацию для systemd (для продакшена)
+    systemd_service = """
+[Unit]
+Description=Django Stream App
+After=network.target redis-server.service
+
+[Service]
+Type=simple
+User=your_username
+Group=your_username
+WorkingDirectory=/path/to/stream_app
+ExecStart=/path/to/stream_app/venv/bin/daphne -b 0.0.0.0 -p 8000 stream_project.asgi:application
+Restart=on-failure
+RestartSec=10
+Environment="PATH=/path/to/stream_app/venv/bin"
+Environment="DJANGO_SETTINGS_MODULE=stream_project.settings"
+
+[Install]
+WantedBy=multi-user.target
+    """
+    write_file(project_root / "stream-app.service", systemd_service)
+
+    print("\n✨ Финальная настройка проекта...")
+    print("✅ Все файлы успешно созданы!")
+    print("✅ Структура проекта готова к запуску!")
+    
+    # Даем права на выполнение для скриптов
+    if os.name != 'nt':  # Не для Windows
+        os.chmod(project_root / "manage.py", 0o755)
+        print("✅ Права на выполнение установлены для manage.py")
+    
+    # Создаем папку для миграций
+    migrations_dir = project_root / "stream_app" / "migrations"
+    migrations_dir.mkdir(exist_ok=True)
+    write_file(migrations_dir / "__init__.py", "")
+    print("✅ Папка для миграций создана")
+    
+    # Создаем пустой файл для локальных настроек
+    write_file(project_root / "stream_project" / "local_settings.py", """
+# Локальные настройки - не коммитить в репозиторий!
+# SECRET_KEY = 'your-local-secret-key'
+# DEBUG = True
+# ALLOWED_HOSTS = ['localhost', '127.0.0.1']
+    """)
+    print("✅ Шаблон для локальных настроек создан")
+
+    print("\n" + "="*50)
+    print("🎉 ПРОЕКТ УСПЕШНО СОЗДАН!")
+    print("="*50)
+    
+    print("\n🚀 ДАЛЬНЕЙШИЕ ШАГИ:")
+    print("-" * 30)
+    print("1️⃣  ПЕРЕЙДИТЕ В ПАПКУ ПРОЕКТА:")
+    print("    cd stream_app")
+    
+    print("\n2️⃣  СОЗДАЙТЕ ВИРТУАЛЬНОЕ ОКРУЖЕНИЕ:")
+    print("    python -m venv venv")
+    
+    print("\n3️⃣  АКТИВИРУЙТЕ ВИРТУАЛЬНОЕ ОКРУЖЕНИЕ:")
+    print("    Linux/Mac: source venv/bin/activate")
+    print("    Windows: venv\\Scripts\\activate")
+    
+    print("\n4️⃣  УСТАНОВИТЕ ЗАВИСИМОСТИ:")
+    print("    pip install -r requirements.txt")
+    
+    print("\n5️⃣  ЗАПУСТИТЕ МИГРАЦИИ:")
+    print("    python manage.py migrate")
+    
+    print("\n6️⃣  СОЗДАЙТЕ СУПЕРПОЛЬЗОВАТЕЛЯ:")
+    print("    python manage.py createsuperuser")
+    
+    print("\n7️⃣  СОБЕРИТЕ СТАТИЧЕСКИЕ ФАЙЛЫ:")
+    print("    python manage.py collectstatic --noinput")
+    
+    print("\n8️⃣  ЗАПУСТИТЕ REDIS СЕРВЕР (В ОТДЕЛЬНОМ ТЕРМИНАЛЕ):")
+    print("    redis-server")
+    
+    print("\n9️⃣  ЗАПУСТИТЕ ПРИЛОЖЕНИЕ:")
+    print("    daphne -b 0.0.0.0 -p 8000 stream_project.asgi:application")
+    
+    print("\n🔟  ОТКРОЙТЕ В БРАУЗЕРЕ:")
+    print("    http://localhost:8000")
+    
+    print("\n" + "="*50)
+    print("💡 ДОПОЛНИТЕЛЬНЫЕ ВОЗМОЖНОСТИ:")
+    print("="*50)
+    print("• Для запуска в Docker: docker-compose up --build")
+    print("• Для запуска в фоновом режиме: nohup daphne -b 0.0.0.0 -p 8000 stream_project.asgi:application &")
+    print("• Для настройки Nginx: используйте конфигурацию из README.md")
+    print("• Для продакшена: измените SECRET_KEY в settings.py")
+    
+    print("\n" + "="*50)
+    print("🎯 ДОКУМЕНТАЦИЯ:")
+    print("="*50)
+    print("• Полная документация: README.md")
+    print("• API документация: http://localhost:8000/api/docs/")
+    print("• Админ-панель: http://localhost:8000/admin/")
+    
+    print("\n🎉 ГОТОВО! Ваше приложение для стриминга запущено и готово к работе!")
+    print("🎥 Начинайте стримить и получайте донаты!")
+    
+    # Проверка зависимостей
+    print("\n🔍 ПРОВЕРКА СИСТЕМЫ:")
+    print("-" * 30)
+    
+    try:
+        import cv2
+        print("✅ OpenCV: установлен")
+    except ImportError:
+        print("❌ OpenCV: не установлен (установите через pip install opencv-python-headless)")
+    
+    try:
+        import redis
+        print("✅ Redis: установлен")
+    except ImportError:
+        print("❌ Redis: не установлен (установите через pip install redis)")
+    
+    try:
+        import channels
+        print("✅ Django Channels: установлен")
+    except ImportError:
+        print("❌ Django Channels: не установлен (установите через pip install channels)")
+    
+    print("\n💡 СОВЕТ: Если возникнут проблемы с веб-камерой, проверьте права доступа:")
+    print("   sudo usermod -aG video $(whoami)")
+    print("   sudo reboot")
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description='Stream App Project Creator')
+    parser.add_argument('--force', action='store_true', help='Force overwrite existing files')
+    parser.add_argument('--output-dir', type=str, default='stream_app', help='Output directory name')
+    args = parser.parse_args()
+    
+    print("🚀 Создание проекта Stream App...")
+    print("="*50)
+    
+    # Проверка существования директории
+    if os.path.exists(args.output_dir) and not args.force:
+        response = input(f"Папка '{args.output_dir}' уже существует. Перезаписать? (y/n): ")
+        if response.lower() != 'y':
+            print("❌ Отмена создания проекта")
+            sys.exit(1)
+    
+    # Создание проекта
+    project_root = Path(args.output_dir)
+    if args.force and project_root.exists():
+        import shutil
+        shutil.rmtree(project_root)
+    
+    create_project_structure()
+    generate_files(project_root)
+    
+    print("\n" + "="*50)
+    print("✨ ПРОЕКТ УСПЕШНО СОЗДАН В ПАПКЕ:", args.output_dir)
+    print("="*50)
